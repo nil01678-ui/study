@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>바른손사 공부방 📚</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;}
+body{background:#F4F6FB;font-family:'Apple SD Gothic Neo','Malgun Gothic',sans-serif;color:#1A1A2E;}
+button{cursor:pointer;font-family:inherit;border:none;}
+button:active{transform:scale(0.97);}
+input{outline:none;font-family:inherit;}
+input::placeholder{color:#BBB;}
+::-webkit-scrollbar{width:3px;}
+::-webkit-scrollbar-thumb{background:#DDD;border-radius:4px;}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+#app{max-width:480px;margin:0 auto;min-height:100vh;}
+.card{background:#fff;border-radius:14px;padding:14px;}
+.btn{border-radius:10px;padding:9px 14px;font-weight:600;}
+.tab-btn{flex:1;padding:7px 0;border-radius:9px;font-size:11px;border:none;}
+.sub-btn{padding:8px 13px;border-radius:20px;font-size:12px;}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const API = "https://script.google.com/macros/s/AKfycbzAG_l1hCXV_jKjJw-Fu2ABXIq0w6wDRGDSzm6F59gCNSKLqWD5sliYDSPYlgMDLuY7/exec";
+const C = {bg:"#F4F6FB",card:"#FFF",c2:"#EEF0F7",tx:"#1A1A2E",t2:"#555",t3:"#999",br:"#E0E4EF",ac:"#7C3AED",al:"#A78BFA"};
+const COLORS=["#A78BFA","#4ECDC4","#FF6B6B","#FFD93D","#54A0FF","#FF9FF3","#96CEB4","#FF9F43"];
+const MEDALS=["🥇","🥈","🥉"],RC=["#F59E0B","#9CA3AF","#B45309"];
+
+const pad=n=>String(n).padStart(2,"0");
+const fmt=s=>`${pad(~~(s/3600))}:${pad(~~(s%3600/60))}:${pad(s%60)}`;
+const fmtHM=s=>{const h=~~(s/3600),m=~~(s%3600/60);return h>0?`${h}시간 ${m}분`:`${m}분`;};
+const today=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');};
+const dk=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const addD=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x;};
+const wkKeys=()=>Array.from({length:7},(_,i)=>dk(addD(new Date(),i-6)));
+const dayL=k=>["일","월","화","수","목","금","토"][new Date(k+"T12:00:00").getDay()];
+const lsG=k=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):null;}catch{return null;}};
+const lsS=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));}catch{}};
+const callAPI=async p=>{try{const u=new URL(API);Object.entries(p).forEach(([k,v])=>u.searchParams.append(k,v));return await(await fetch(u)).json();}catch{return{success:false};}};
+
+// 상태
+let S={
+  nick:"",subs:[
+    {id:"1",name:"노동법",color:"#A78BFA",icon:"⚖️",g:10800},
+    {id:"2",name:"민사소송법",color:"#4ECDC4",icon:"📜",g:7200},
+    {id:"3",name:"손해사정 의학이론",color:"#FF6B6B",icon:"🏥",g:7200},
+    {id:"4",name:"행정법",color:"#FFD93D",icon:"🏛️",g:7200},
+    {id:"5",name:"기타",color:"#96CEB4",icon:"📚",g:3600},
+  ],
+  sess:[],exams:[{id:"e1",name:"노무사 2차",date:"2025-08-13"}],
+  goal:28800,lb:[],lbLoad:false,
+  active:null,run:false,el:0,
+  focus:false,view:"timer",notif:"",
+  modal:null,mForm:{},editId:null,
+  cal:{y:new Date().getFullYear(),m:new Date().getMonth()}
+};
+
+let tIv=null,tStart=null,tBase=0,nTm=null;
+
+// 초기 로드
+const saved=lsG("brs7");
+if(saved){
+  if(saved.nick)S.nick=saved.nick;
+  if(saved.subs?.length)S.subs=saved.subs;
+  if(saved.sess)S.sess=saved.sess;
+  if(saved.exams?.length)S.exams=saved.exams;
+  if(saved.goal)S.goal=saved.goal;
+}
+
+function save(){if(!S.nick)return;lsS("brs7",{nick:S.nick,subs:S.subs,sess:S.sess,exams:S.exams,goal:S.goal});}
+function set(patch){Object.assign(S,patch);draw();}
+function notif(msg){clearTimeout(nTm);set({notif:msg});nTm=setTimeout(()=>set({notif:""}),2500);}
+
+// 타이머
+function timerStart2(){
+  if(!S.active){notif("과목을 선택하세요!");return;}
+  tBase=S.el;tStart=Date.now();
+  clearInterval(tIv);
+  tIv=setInterval(()=>{
+    const ne=tBase+~~((Date.now()-tStart)/1000);
+    S.el=ne;
+    const d=document.getElementById("tDisp");if(d)d.textContent=fmt(ne);
+    const p=document.getElementById("tProg");
+    if(p){const td=S.sess.filter(s=>s.date===today()).reduce((a,s)=>a+s.duration,0)+ne;p.style.width=Math.min(100,td/S.goal*100)+"%";}
+  },200);
+  set({run:true});
+}
+function timerPause(){tBase=S.el;clearInterval(tIv);set({run:false});}
+async function timerStop(){
+  if(S.el<5){clearInterval(tIv);tBase=0;set({run:false,el:0});return;}
+  const s={id:Date.now(),subjectId:S.active,date:today(),duration:S.el,ts:new Date().toISOString()};
+  const up=[...S.sess,s];
+  clearInterval(tIv);tBase=0;
+  set({run:false,el:0,sess:up});
+  save();notif(`✅ ${fmtHM(s.duration)} 기록 완료!`);
+  // 구글시트 업로드
+  const t=today(),ts=up.filter(s=>s.date===t).reduce((a,s)=>a+s.duration,0),tot=up.reduce((a,s)=>a+s.duration,0);
+  const map={};up.forEach(s=>{map[s.date]=(map[s.date]||0)+s.duration;});
+  let sk=0,dd=new Date();while(sk<365){const k=dk(dd);if((map[k]||0)<600&&k!==t)break;if((map[k]||0)>=600)sk++;dd=addD(dd,-1);}
+  callAPI({action:"save",nickname:S.nick,date:t,todaySecs:ts,totalSecs:tot,streak:sk});
+}
+async function fetchLb(){
+  set({lbLoad:true});
+  const r=await callAPI({action:"getRanking",date:today()});
+  set({lb:r.success?r.ranking||[]:[], lbLoad:false});
+}
+
+// 파생값
+function deriv(){
+  const t=today(),ts=S.sess.filter(s=>s.date===t);
+  const tT=ts.reduce((a,s)=>a+s.duration,0)+(S.run?S.el:0);
+  const map={};S.sess.forEach(s=>{map[s.date]=(map[s.date]||0)+s.duration;});
+  let streak=0,dd=new Date();
+  while(streak<366){const k=dk(dd);if((map[k]||0)<600&&k!==t)break;if((map[k]||0)>=600)streak++;dd=addD(dd,-1);}
+  const wk=wkKeys().map(k=>({day:dayL(k),secs:S.sess.filter(s=>s.date===k).reduce((a,s)=>a+s.duration,0),isT:k===t}));
+  const ddays=S.exams.map(e=>({...e,diff:Math.ceil((new Date(e.date)-new Date(t))/864e5)})).sort((a,b)=>a.diff-b.diff);
+  const st={},sa={};
+  ts.forEach(s=>{st[s.subjectId]=(st[s.subjectId]||0)+s.duration;});
+  S.sess.forEach(s=>{sa[s.subjectId]=(sa[s.subjectId]||0)+s.duration;});
+  const tot=S.sess.reduce((a,s)=>a+s.duration,0);
+  const aObj=S.subs.find(s=>s.id===S.active);
+  return {t,ts,tT,streak,wk,ddays,st,sa,tot,aObj,pct:Math.min(100,tT/S.goal*100)};
+}
+
+// ─── 렌더 ───────────────────────────────────────────────
+function draw(){
+  const app=document.getElementById("app");
+  if(!S.nick){app.innerHTML=loginHTML();bindLogin();return;}
+  if(S.focus){app.innerHTML=focusHTML();bindFocus();return;}
+  app.innerHTML=mainHTML();
+  bindMain();
+  if(S.modal){
+    const mo=document.getElementById("modalWrap");
+    if(mo)mo.innerHTML=modalHTML();
+    bindModal();
+  }
+}
+
+function loginHTML(){
+  return`<div style="min-height:100vh;background:${C.bg};display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px;">
+    <div style="font-size:52px;margin-bottom:12px;">📚</div>
+    <div style="font-size:24px;font-weight:900;color:${C.tx};margin-bottom:6px;">바른손사 공부방</div>
+    <div style="font-size:13px;color:${C.t3};margin-bottom:36px;text-align:center;line-height:1.8;">닉네임을 입력하세요<br><span style="font-size:11px;color:#BBB;">같은 기기에서는 자동 로그인</span></div>
+    <input id="nickInp" placeholder="예: 합격하자김철수" maxlength="12"
+      style="width:100%;max-width:280px;padding:14px 16px;background:#fff;border:1.5px solid ${C.br};border-radius:14px;color:${C.tx};font-size:17px;text-align:center;margin-bottom:12px;"/>
+    <button id="enterBtn" style="width:100%;max-width:280px;padding:15px;background:linear-gradient(135deg,${C.al},${C.ac});border:none;border-radius:14px;color:#fff;font-size:16px;font-weight:700;">입장하기 →</button>
+  </div>`;
+}
+function bindLogin(){
+  const inp=document.getElementById("nickInp");
+  const enter=()=>{const n=inp.value.trim();if(!n)return;S.nick=n;save();draw();};
+  document.getElementById("enterBtn").onclick=enter;
+  inp.onkeydown=e=>{if(e.key==="Enter")enter();};
+  inp.focus();
+}
+
+function focusHTML(){
+  const {aObj}=deriv();
+  return`<div style="min-height:100vh;background:#1A1A2E;display:flex;flex-direction:column;align-items:center;justify-content:center;">
+    ${aObj?`<div style="font-size:14px;color:${aObj.color};margin-bottom:20px;font-weight:700;">${aObj.icon} ${aObj.name}</div>`:""}
+    <div id="tDisp" style="font-size:72px;font-weight:900;color:#fff;letter-spacing:3px;margin-bottom:${S.run?8:32}px;">${fmt(S.el)}</div>
+    ${S.run?`<div style="display:flex;align-items:center;gap:8px;margin-bottom:32px;"><span style="width:9px;height:9px;background:#4ECDC4;border-radius:50%;display:inline-block;animation:pulse 1.2s infinite;"></span><span style="color:#4ECDC4;font-size:13px;">집중 중</span></div>`:""}
+    <div style="display:flex;gap:10px;">
+      <button id="fBtn1" style="padding:14px 36px;background:${S.run?'#2A2A3A':C.al};border:none;border-radius:14px;color:${S.run?'#FFD93D':'#fff'};font-size:16px;font-weight:700;">${S.run?"⏸ 정지":"▶ 시작"}</button>
+      <button id="fStop" style="padding:14px 22px;background:#2A2A3A;border:none;border-radius:14px;color:#FF6B6B;font-size:16px;font-weight:700;">⏹</button>
+    </div>
+    <button id="fBack" style="margin-top:44px;background:none;border:none;color:#555;font-size:12px;">← 돌아가기</button>
+  </div>`;
+}
+function bindFocus(){
+  document.getElementById("fBtn1").onclick=()=>{S.run?timerPause():timerStart2();};
+  document.getElementById("fStop").onclick=timerStop;
+  document.getElementById("fBack").onclick=()=>set({focus:false});
+}
+
+function mainHTML(){
+  const {t,ts,tT,pct,streak,wk,ddays,st,sa,tot,aObj}=deriv();
+  const tabs=[["timer","⏱ 타이머"],["rank","🏆 랭킹"],["stats","📊 통계"],["calendar","📅 달력"],["subjects","📋 과목"]];
+  const dd0=ddays[0];
+  const maxW=Math.max(...wk.map(d=>d.secs),1);
+
+  return`<div style="min-height:100vh;background:${C.bg};">
+  <!-- 헤더 -->
+  <div style="padding:18px 20px 0;display:flex;align-items:center;justify-content:space-between;">
+    <div>
+      <div style="font-size:19px;font-weight:900;">📚 바른손사 공부방</div>
+      <div style="font-size:11px;color:${C.t3};margin-top:2px;">👤 ${S.nick}</div>
+    </div>
+    <div style="display:flex;gap:10px;align-items:center;">
+      <div style="text-align:center;">
+        <div style="font-size:10px;color:${C.t3};">🔥 연속</div>
+        <div style="font-size:17px;font-weight:800;color:#F59E0B;">${streak}일</div>
+      </div>
+      ${dd0?`<div class="card" style="padding:5px 11px;text-align:center;">
+        <div style="font-size:10px;color:${C.t3};">${dd0.name}</div>
+        <div style="font-size:14px;font-weight:800;color:${dd0.diff<=7?"#EF4444":dd0.diff<=30?"#F59E0B":C.ac};">${dd0.diff>0?`D-${dd0.diff}`:dd0.diff===0?"D-Day!":"종료"}</div>
+      </div>`:""}
+    </div>
+  </div>
+
+  <!-- 알림 -->
+  ${S.notif?`<div style="margin:10px 20px 0;padding:9px 14px;background:rgba(124,58,237,0.08);border:1px solid rgba(124,58,237,0.2);border-radius:10px;font-size:13px;color:${C.ac};text-align:center;">${S.notif}</div>`:""}
+
+  <!-- 탭 -->
+  <div style="display:flex;margin:14px 20px 0;gap:5px;">
+    ${tabs.map(([v,l])=>`<button class="tab-btn" data-view="${v}" style="background:${S.view===v?C.ac:C.card};color:${S.view===v?"#fff":C.t2};font-weight:${S.view===v?700:400};">${l}</button>`).join("")}
+  </div>
+
+  <!-- 콘텐츠 -->
+  <div style="padding:14px 20px 80px;">
+
+  ${S.view==="timer"?`
+    <!-- 목표 -->
+    <div class="card" style="margin-bottom:12px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <span style="font-size:12px;color:${C.t2};">오늘 목표</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <span style="font-size:12px;color:${C.ac};font-weight:700;">${fmtHM(tT)} / ${S.goal/3600}h</span>
+          <button id="editGoal" style="background:none;border:none;color:${C.t3};padding:0;">✏️</button>
+        </div>
+      </div>
+      <div style="height:8px;background:${C.c2};border-radius:8px;overflow:hidden;">
+        <div id="tProg" style="height:100%;width:${pct}%;background:${pct>=100?"linear-gradient(90deg,#10B981,#34D399)":"linear-gradient(90deg,#7C3AED,#A78BFA)"};border-radius:8px;transition:width .6s;"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;margin-top:6px;font-size:11px;color:${C.t3};">
+        <span>${pct.toFixed(0)}% 달성</span><span>남은 ${fmtHM(Math.max(0,S.goal-tT))}</span>
+      </div>
+    </div>
+    <!-- 과목 -->
+    <div style="margin-bottom:12px;">
+      <div style="font-size:11px;color:${C.t3};margin-bottom:8px;">과목 선택</div>
+      <div style="display:flex;flex-wrap:wrap;gap:7px;">
+        ${S.subs.map(s=>{const p2=Math.min(100,((st[s.id]||0)/s.g)*100),on=S.active===s.id;return`<button class="sub-btn" data-sub="${s.id}" style="border:1.5px solid ${on?s.color:"transparent"};background:${on?s.color+"18":C.card};color:${on?s.color:C.t2};font-weight:${on?700:400};">${s.icon} ${s.name}${p2>0?` <span style="font-size:10px;opacity:.7">${p2.toFixed(0)}%</span>`:""}</button>`;}).join("")}
+      </div>
+    </div>
+    <!-- 디스플레이 -->
+    <div class="card" style="padding:28px 20px;text-align:center;margin-bottom:12px;border:2px solid ${S.run?((aObj?.color||C.ac)+"44"):C.br};">
+      ${aObj?`<div style="font-size:13px;color:${aObj.color};margin-bottom:10px;font-weight:600;">${aObj.icon} ${aObj.name}</div>`:""}
+      <div id="tDisp" style="font-size:62px;font-weight:900;letter-spacing:2px;color:${S.run?C.tx:"#CCC"};">${fmt(S.el)}</div>
+      ${S.run?`<div style="margin-top:8px;display:flex;align-items:center;justify-content:center;gap:6px;"><span style="width:8px;height:8px;background:#10B981;border-radius:50%;display:inline-block;animation:pulse 1.2s infinite;"></span><span style="font-size:12px;color:#10B981;">공부 중</span></div>`:""}
+    </div>
+    <!-- 컨트롤 -->
+    <div style="display:flex;gap:8px;margin-bottom:14px;">
+      <button id="tMain" style="flex:2;padding:14px;background:${S.run?C.c2:"linear-gradient(135deg,"+C.al+","+C.ac+")"};border-radius:13px;color:${S.run?"#D97706":"#fff"};font-size:16px;font-weight:700;">${S.run?"⏸ 일시정지":"▶ 시작"}</button>
+      <button id="tStop" style="flex:1;padding:14px;background:${C.c2};border-radius:13px;color:#EF4444;font-size:16px;font-weight:700;">⏹</button>
+      <button id="tFocus" style="flex:1;padding:14px;background:${C.c2};border-radius:13px;color:${C.t2};font-size:15px;">🎯</button>
+    </div>
+    <!-- 오늘 기록 -->
+    ${ts.length>0?`<div><div style="font-size:11px;color:${C.t3};margin-bottom:8px;">오늘 기록</div>${[...ts].reverse().slice(0,5).map(s=>{const sb=S.subs.find(x=>x.id===s.subjectId),tm=new Date(s.ts);return`<div class="card" style="display:flex;align-items:center;justify-content:space-between;border-radius:10px;margin-bottom:6px;border-left:3px solid ${sb?.color||C.br};padding:9px 13px;"><div style="display:flex;align-items:center;gap:8px;"><span style="font-size:17px;">${sb?.icon||"📚"}</span><div><div style="font-size:12px;color:${sb?.color||C.t2};font-weight:600;">${sb?.name||"기타"}</div><div style="font-size:10px;color:${C.t3};">${tm.getHours()}:${pad(tm.getMinutes())} 종료</div></div></div><span style="font-size:13px;color:${C.ac};font-weight:700;">${fmtHM(s.duration)}</span></div>`;}).join("")}</div>`:""}
+  `:""}
+
+  ${S.view==="rank"?`
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:14px;">
+      <div><div style="font-size:16px;font-weight:800;">오늘의 랭킹 🏆</div><div style="font-size:11px;color:${C.t3};margin-top:2px;">${t} · 구글시트 연동</div></div>
+      <button id="lbRefresh" class="card" style="padding:7px 14px;font-size:12px;color:${C.t2};">${S.lbLoad?"로딩...":"🔄 새로고침"}</button>
+    </div>
+    ${S.lbLoad?`<div style="text-align:center;padding:40px;color:${C.t3};">불러오는 중...</div>`:
+      S.lb.length===0?`<div style="text-align:center;padding:40px;color:${C.t3};"><div style="font-size:32px;margin-bottom:8px;">🏆</div>공부를 시작하면 자동으로 등록돼요!</div>`:
+      S.lb.map((e,i)=>{const me=e.nickname===S.nick;return`<div style="display:flex;align-items:center;gap:12px;padding:12px 16px;border-radius:13px;margin-bottom:7px;background:${me?"rgba(124,58,237,0.06)":C.card};border:1px solid ${me?"rgba(124,58,237,0.2)":C.br};">
+        <div style="font-size:${i<3?22:15}px;font-weight:900;color:${i<3?RC[i]:C.t3};width:34px;text-align:center;">${i<3?MEDALS[i]:i+1}</div>
+        <div style="flex:1;min-width:0;">
+          <div style="font-size:14px;font-weight:${me?700:500};display:flex;align-items:center;gap:5px;">${e.nickname}${me?`<span style="font-size:9px;color:${C.ac};background:rgba(124,58,237,0.1);padding:1px 5px;border-radius:4px;">나</span>`:""}</div>
+          <div style="display:flex;gap:8px;margin-top:2px;"><span style="font-size:10px;color:${C.t3};">🔥 ${e.streak}일</span><span style="font-size:10px;color:${C.t3};">누적 ${fmtHM(e.totalSecs)}</span></div>
+          ${S.lb[0]?.todaySecs>0?`<div style="height:3px;background:${C.c2};border-radius:3px;margin-top:5px;"><div style="height:100%;width:${(e.todaySecs/S.lb[0].todaySecs*100)}%;background:${me?C.ac:i<3?RC[i]:C.c2};border-radius:3px;"></div></div>`:""}
+        </div>
+        <div style="text-align:right;"><div style="font-size:15px;font-weight:700;color:${i<3?RC[i]:C.t2};">${fmtHM(e.todaySecs)}</div><div style="font-size:10px;color:${C.t3};">오늘</div></div>
+      </div>`;}).join("")}
+    <div class="card" style="margin-top:14px;padding:11px;font-size:11px;color:${C.t3};text-align:center;">⏹ 종료 시 자동 업로드 · 🔄 새로고침으로 갱신</div>
+  `:""}
+
+  ${S.view==="stats"?`
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+      ${[["오늘",fmtHM(tT),"#A78BFA"],["이번주",fmtHM(wk.reduce((a,d)=>a+d.secs,0)),"#4ECDC4"],["연속일",`🔥 ${streak}일`,"#F59E0B"],["총세션",`${S.sess.length}회`,"#EF4444"],["전체누적",fmtHM(tot),"#3B82F6"],["일평균",fmtHM(~~(wk.reduce((a,d)=>a+d.secs,0)/7)),"#F59E0B"]].map(([l,v,c])=>`<div class="card" style="padding:12px 14px;"><div style="font-size:10px;color:${C.t3};margin-bottom:3px;">${l}</div><div style="font-size:18px;font-weight:700;color:${c};">${v}</div></div>`).join("")}
+    </div>
+    <div class="card" style="margin-bottom:12px;">
+      <div style="font-size:12px;color:${C.t2};margin-bottom:16px;">최근 7일</div>
+      <div style="display:flex;align-items:flex-end;gap:5px;height:90px;">
+        ${wk.map(d=>`<div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;">
+          <div style="width:100%;background:${d.isT?C.ac:C.c2};border-radius:4px 4px 0 0;height:${Math.max(4,~~(d.secs/maxW*70))}px;"></div>
+          <div style="font-size:10px;color:${C.t3};">${d.day}</div>
+        </div>`).join("")}
+      </div>
+    </div>
+    <div class="card">
+      <div style="font-size:12px;color:${C.t2};margin-bottom:12px;">과목별 누적</div>
+      ${S.subs.map(s=>{const v=sa[s.id]||0,p=tot>0?v/tot*100:0;if(!v)return"";return`<div style="margin-bottom:10px;"><div style="display:flex;justify-content:space-between;margin-bottom:3px;"><span style="font-size:12px;">${s.icon} ${s.name}</span><span style="font-size:12px;color:${s.color};font-weight:700;">${fmtHM(v)}</span></div><div style="height:5px;background:${C.c2};border-radius:5px;"><div style="height:100%;width:${p}%;background:${s.color};border-radius:5px;"></div></div></div>`;}).join("")}
+      ${!tot?`<div style="color:${C.t3};font-size:13px;text-align:center;padding:20px;">아직 기록이 없어요 📖</div>`:""}
+    </div>
+  `:""}
+
+  ${S.view==="calendar"?`
+    <div class="card">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px;">
+        <button id="calPrev" style="background:none;border:none;font-size:20px;color:${C.t2};padding:0 8px;">‹</button>
+        <span style="font-weight:700;">${S.cal.y}년 ${S.cal.m+1}월</span>
+        <button id="calNext" style="background:none;border:none;font-size:20px;color:${C.t2};padding:0 8px;">›</button>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;margin-bottom:6px;">
+        ${["일","월","화","수","목","금","토"].map(d=>`<div style="text-align:center;font-size:11px;color:${C.t3};padding-bottom:4px;">${d}</div>`).join("")}
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(7,1fr);gap:3px;">
+        ${(()=>{
+          const {y,m}=S.cal,f=new Date(y,m,1).getDay(),ds=new Date(y,m+1,0).getDate();
+          let cells="";
+          for(let i=0;i<f;i++)cells+=`<div></div>`;
+          for(let d=1;d<=ds;d++){
+            const dd=new Date(y,m,d),k=dk(dd),sec=S.sess.filter(s=>s.date===k).reduce((a,s)=>a+s.duration,0),isT=k===t;
+            const op=sec>=S.goal?.85:sec>=S.goal*.5?.5:sec>0?.25:0;
+            cells+=`<div style="aspect-ratio:1;display:flex;align-items:center;justify-content:center;border-radius:7px;font-size:12px;font-weight:${isT?700:400};background:${op>0?`rgba(124,58,237,${op})`:isT?C.c2:"transparent"};color:${op>.5?"#fff":C.t2};border:${isT?`1.5px solid ${C.ac}`:"1.5px solid transparent"};">${d}</div>`;
+          }
+          return cells;
+        })()}
+      </div>
+    </div>
+  `:""}
+
+  ${S.view==="subjects"?`
+    ${S.subs.map((s,i)=>`<div class="card" style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;padding:12px 14px;border-left:4px solid ${s.color};">
+      <div style="display:flex;align-items:center;gap:10px;flex:1;">
+        <span style="font-size:22px;">${s.icon}</span>
+        <div style="flex:1;">
+          <div style="font-size:14px;font-weight:600;">${s.name}</div>
+          <div style="font-size:11px;color:${C.t3};margin-top:1px;">목표 ${s.g/3600}h · 누적 ${fmtHM(sa[s.id]||0)}</div>
+          <div style="height:3px;background:${C.c2};border-radius:3px;margin-top:5px;width:110px;"><div style="height:100%;width:${Math.min(100,((st[s.id]||0)/s.g)*100)}%;background:${s.color};border-radius:3px;"></div></div>
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;">
+        <button class="editSub" data-id="${s.id}" style="background:none;border:none;font-size:15px;padding:4px 6px;">✏️</button>
+        <button class="delSub" data-id="${s.id}" style="background:none;border:none;font-size:15px;padding:4px 6px;">🗑️</button>
+      </div>
+    </div>`).join("")}
+    <button id="addSubBtn" style="width:100%;padding:13px;background:${C.card};border:2px dashed ${C.br};border-radius:12px;font-size:14px;color:${C.t2};margin-bottom:12px;">+ 과목 추가</button>
+    <div class="card" style="margin-bottom:8px;">
+      <div style="font-size:12px;color:${C.t2};margin-bottom:10px;">🎯 시험 D-Day</div>
+      ${deriv().ddays.map(e=>`<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div><div style="font-size:13px;font-weight:500;">${e.name}</div><div style="font-size:11px;color:${C.t3};">${e.date}</div></div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <span style="font-size:16px;font-weight:800;color:${e.diff<=7?"#EF4444":e.diff<=30?"#F59E0B":C.ac};">${e.diff>0?`D-${e.diff}`:e.diff===0?"D-Day!":"종료"}</span>
+          <button class="delExam" data-id="${e.id}" style="background:none;border:none;color:${C.t3};font-size:12px;">✕</button>
+        </div>
+      </div>`).join("")}
+      <button id="addExamBtn" style="width:100%;padding:9px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:${C.t2};">+ 시험 추가</button>
+    </div>
+    <div class="card">
+      <div style="font-size:11px;color:${C.t3};margin-bottom:8px;">⚙️ 데이터 관리</div>
+      <button id="resetSess" style="width:100%;padding:9px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:#EF4444;margin-bottom:6px;">🗑️ 공부기록 초기화</button>
+      <button id="resetNick" style="width:100%;padding:9px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:${C.t2};">👤 닉네임 변경</button>
+    </div>
+  `:""}
+
+  </div><!-- end content -->
+  <div id="modalWrap"></div>
+</div>`;
+}
+
+function bindMain(){
+  // 탭
+  document.querySelectorAll(".tab-btn").forEach(b=>{
+    b.onclick=()=>{const v=b.dataset.view;set({view:v});if(v==="rank")fetchLb();};
+  });
+  // 타이머 탭
+  const tMain=document.getElementById("tMain");if(tMain)tMain.onclick=()=>{S.run?timerPause():timerStart2();};
+  const tStop=document.getElementById("tStop");if(tStop)tStop.onclick=timerStop;
+  const tFocus=document.getElementById("tFocus");if(tFocus)tFocus.onclick=()=>{if(!S.active){notif("과목 선택 후 집중모드");return;}set({focus:true});};
+  const editGoal=document.getElementById("editGoal");if(editGoal)editGoal.onclick=()=>set({modal:"goal",mForm:{goalH:String(S.goal/3600)}});
+  document.querySelectorAll(".sub-btn").forEach(b=>{b.onclick=()=>{if(!S.run)set({active:b.dataset.sub});};});
+  // 랭킹
+  const lbR=document.getElementById("lbRefresh");if(lbR)lbR.onclick=fetchLb;
+  // 달력
+  const cp=document.getElementById("calPrev");if(cp)cp.onclick=()=>{const{y,m}=S.cal;set({cal:m===0?{y:y-1,m:11}:{y,m:m-1}});};
+  const cn=document.getElementById("calNext");if(cn)cn.onclick=()=>{const{y,m}=S.cal;set({cal:m===11?{y:y+1,m:0}:{y,m:m+1}});};
+  // 과목
+  const asb=document.getElementById("addSubBtn");if(asb)asb.onclick=()=>set({modal:"addSub",mForm:{name:"",color:COLORS[S.subs.length%COLORS.length],icon:"📖",goalH:"2"}});
+  document.querySelectorAll(".editSub").forEach(b=>{b.onclick=()=>{const s=S.subs.find(x=>x.id===b.dataset.id);if(s)set({modal:"editSub",editId:s.id,mForm:{name:s.name,color:s.color,icon:s.icon,goalH:String(s.g/3600)}});};});
+  document.querySelectorAll(".delSub").forEach(b=>{b.onclick=()=>{if(!confirm("삭제?"))return;S.subs=S.subs.filter(x=>x.id!==b.dataset.id);if(S.active===b.dataset.id)S.active=null;save();draw();};});
+  document.querySelectorAll(".delExam").forEach(b=>{b.onclick=()=>{S.exams=S.exams.filter(x=>x.id!==b.dataset.id);save();draw();};});
+  const aeb=document.getElementById("addExamBtn");if(aeb)aeb.onclick=()=>set({modal:"addExam",mForm:{name:"",date:""}});
+  const rs=document.getElementById("resetSess");if(rs)rs.onclick=()=>{if(confirm("모든 기록 삭제?")){{S.sess=[];save();draw();}};};
+  const rn=document.getElementById("resetNick");if(rn)rn.onclick=()=>set({modal:"changeNick",mForm:{newNick:""}});
+}
+
+function modalHTML(){
+  const f=S.mForm;
+  if(S.modal==="goal"){return`
+    <div id="mOver" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:200;padding:20px;">
+      <div style="background:#fff;border-radius:18px;padding:24px;width:100%;max-width:300px;box-shadow:0 20px 60px rgba(0,0,0,.2);" onclick="event.stopPropagation()">
+        <div style="font-size:15px;font-weight:700;margin-bottom:16px;">하루 목표 시간</div>
+        <input id="mGoalH" type="number" min="1" max="24" value="${f.goalH||8}" style="width:100%;padding:10px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:28px;text-align:center;margin-bottom:6px;"/>
+        <div style="text-align:center;color:${C.t3};font-size:13px;margin-bottom:20px;">시간</div>
+        <div style="display:flex;gap:8px;">
+          <button id="mCancel" style="flex:1;padding:10px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:${C.t2};">취소</button>
+          <button id="mOk" style="flex:1;padding:10px;background:${C.ac};border:none;border-radius:8px;font-size:13px;color:#fff;font-weight:700;">저장</button>
+        </div>
+      </div>
+    </div>`;}
+  if(S.modal==="addSub"||S.modal==="editSub"){const isAdd=S.modal==="addSub";return`
+    <div id="mOver" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:200;padding:20px;">
+      <div style="background:#fff;border-radius:18px;padding:24px;width:100%;max-width:300px;box-shadow:0 20px 60px rgba(0,0,0,.2);" onclick="event.stopPropagation()">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;">${isAdd?"과목 추가":"과목 수정"}</div>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:4px;">과목명</div>
+        <input id="mName" type="text" placeholder="예: 경영조직론" value="${f.name||""}" style="width:100%;padding:9px 12px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:14px;margin-bottom:10px;"/>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:4px;">아이콘</div>
+        <input id="mIcon" type="text" placeholder="📖" value="${f.icon||""}" style="width:100%;padding:9px 12px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:14px;margin-bottom:10px;"/>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:4px;">목표(시간)</div>
+        <input id="mGoal" type="number" placeholder="2" value="${f.goalH||""}" style="width:100%;padding:9px 12px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:14px;margin-bottom:10px;"/>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:6px;">색상</div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:14px;">
+          ${COLORS.map(c=>`<button class="colorBtn" data-c="${c}" style="width:28px;height:28px;border-radius:50%;background:${c};border:${f.color===c?`3px solid ${C.ac}`:"2px solid transparent"};"></button>`).join("")}
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button id="mCancel" style="flex:1;padding:10px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:${C.t2};">취소</button>
+          <button id="mOk" style="flex:1;padding:10px;background:${C.ac};border:none;border-radius:8px;font-size:13px;color:#fff;font-weight:700;">저장</button>
+        </div>
+      </div>
+    </div>`;}
+  if(S.modal==="addExam"){return`
+    <div id="mOver" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:200;padding:20px;">
+      <div style="background:#fff;border-radius:18px;padding:24px;width:100%;max-width:300px;box-shadow:0 20px 60px rgba(0,0,0,.2);" onclick="event.stopPropagation()">
+        <div style="font-size:15px;font-weight:700;margin-bottom:14px;">D-Day 추가</div>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:4px;">시험명</div>
+        <input id="mExNm" type="text" placeholder="노무사 1차" style="width:100%;padding:9px 12px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:14px;margin-bottom:10px;"/>
+        <div style="font-size:11px;color:${C.t2};margin-bottom:4px;">날짜</div>
+        <input id="mExDt" type="date" style="width:100%;padding:9px 12px;background:${C.c2};border:1px solid ${C.br};border-radius:8px;color:${C.tx};font-size:14px;margin-bottom:10px;"/>
+        <div style="display:flex;gap:8px;margin-top:8px;">
+          <button id="mCancel" style="flex:1;padding:10px;background:${C.c2};border:none;border-radius:8px;font-size:13px;color:${C.t2};">취소</button>
+          <button id="mOk" style="flex:1;padding:10px;background:${C.ac};border:none;border-radius:8px;font-size:13px;color:#fff;font-weight:700;">추가</button>
+        </div>
+      </div>
+    </div>`;}
+  if(S.modal==="changeNick"){return`
+    <div id="mOver" style="position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;z-index:200;padding:20px;">
+      <div style="background:#fff;border-radius:18px;padding:24px;width:100%;max-width:300px;box-shadow:0 20px 60px rgba(0,0,0,.2);" onclick="event.stopPropagation()">
+        <div style="font-size:15px;font-weight:700;margin-bottom:6px;">닉네임 변경</div>
+        <div style="font-size:12px;color:#999;margin-bottom:16px;">현재: ${S.nick}</div>
+        <input id="mNewNick" type="text" placeholder="새 닉네임 입력" maxlength="12"
+          style="width:100%;padding:12px;background:#EEF0F7;border:1px solid #E0E4EF;border-radius:8px;color:#1A1A2E;font-size:16px;text-align:center;margin-bottom:16px;"/>
+        <div style="display:flex;gap:8px;">
+          <button id="mCancel" style="flex:1;padding:10px;background:#EEF0F7;border:none;border-radius:8px;font-size:13px;color:#555;">취소</button>
+          <button id="mOk" style="flex:1;padding:10px;background:#7C3AED;border:none;border-radius:8px;font-size:13px;color:#fff;font-weight:700;">변경</button>
+        </div>
+      </div>
+    </div>`;}
+  return "";
+}
+
+function bindModal(){
+  const over=document.getElementById("mOver");if(over)over.onclick=()=>set({modal:null});
+  const cancel=document.getElementById("mCancel");if(cancel)cancel.onclick=()=>set({modal:null});
+  document.querySelectorAll(".colorBtn").forEach(b=>{b.onclick=()=>{S.mForm={...S.mForm,color:b.dataset.c};const mo=document.getElementById("modalWrap");if(mo){mo.innerHTML=modalHTML();bindModal();}};});
+
+  const ok=document.getElementById("mOk");
+  if(!ok)return;
+
+  if(S.modal==="goal"){
+    ok.onclick=()=>{S.goal=Number(document.getElementById("mGoalH").value)*3600;set({modal:null});save();};
+  }
+  else if(S.modal==="addSub"){
+    ok.onclick=()=>{
+      const n=document.getElementById("mName").value.trim();if(!n)return;
+      S.subs.push({id:Date.now().toString(),name:n,color:S.mForm.color,icon:document.getElementById("mIcon").value||"📖",g:Number(document.getElementById("mGoal").value||2)*3600});
+      set({modal:null});save();
+    };
+  }
+  else if(S.modal==="editSub"){
+    ok.onclick=()=>{
+      const n=document.getElementById("mName").value.trim();if(!n)return;
+      S.subs=S.subs.map(s=>s.id===S.editId?{...s,name:n,color:S.mForm.color,icon:document.getElementById("mIcon").value||s.icon,g:Number(document.getElementById("mGoal").value||2)*3600}:s);
+      set({modal:null});save();
+    };
+  }
+  else if(S.modal==="changeNick"){
+    ok.onclick=async()=>{
+      const n=document.getElementById("mNewNick").value.trim();
+      if(!n||n===S.nick)return;
+      const oldNick=S.nick;
+      // 구글시트 닉네임 업데이트
+      callAPI({action:"rename",oldNick,newNick:n});
+      S.nick=n;set({modal:null});save();
+    };
+  }
+  else if(S.modal==="addExam"){
+    ok.onclick=()=>{
+      const n=document.getElementById("mExNm").value,d=document.getElementById("mExDt").value;
+      if(!n||!d)return;
+      S.exams.push({id:Date.now().toString(),name:n,date:d});
+      set({modal:null});save();
+    };
+  }
+}
+
+draw();
+</script>
+</body>
+</html>
